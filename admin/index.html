@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Events Manager | Goa Delight</title>
+<link rel="icon" href="/images/favicon.png">
+<style>
+:root{--green:#143a32;--green2:#1f5145;--cream:#f7f4ec;--paper:#fffdf8;--ink:#18231f;--muted:#66736d;--coral:#ef8667;--line:#e4e5dc;--bad:#b4392f}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+.top{background:var(--green);color:#f8f4e8;display:flex;gap:14px;align-items:center;padding:12px 18px}.top b{letter-spacing:.1em;flex:1}.top span{font-size:13px;opacity:.8}
+main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:16px}
+h1,h2{font-family:Georgia,serif;font-weight:500;margin:0 0 12px}
+label{display:block;font-size:13px;font-weight:700;margin:12px 0 4px}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;font:inherit;color:var(--ink)}
+textarea{min-height:110px}
+.btn{border:0;border-radius:999px;padding:10px 18px;background:var(--green);color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+.btn:hover{background:var(--green2)}.btn.light{background:#fff;color:var(--green);border:1px solid var(--line)}.btn.coral{background:var(--coral);color:#2b241f}.btn.bad{background:#fff;color:var(--bad);border:1px solid var(--bad)}
+.btn:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:150px}.row>.btn{flex:0 0 auto;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:14px}.stat b{font-size:28px;display:block;font-family:Georgia,serif}.stat small{color:var(--muted)}
+.ev{display:flex;gap:14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.ev:first-of-type{border-top:0}
+.ev img{width:56px;height:70px;object-fit:cover;border-radius:10px;background:var(--green)}.ev>div{flex:1;min-width:0}.ev h3{margin:0;font-size:16px}.ev p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.ev .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:0 1 auto}
+.tag{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:2px 9px;margin-right:6px;background:#e8efe9;color:var(--green)}
+.tag.draft{background:#eee;color:#555}.tag.scheduled{background:#fdf0d5;color:#8a6a1f}.tag.expired{background:#f6dcd8;color:var(--bad)}
+.err{color:var(--bad);font-size:13px;min-height:18px;margin-top:8px}.note{color:var(--muted);font-size:13px}
+#prev{max-width:180px;border-radius:12px;margin-top:8px;display:block}
+.login{max-width:380px;margin:40px auto}
+</style></head><body>
+<div class="top"><b>GOA DELIGHT · EVENTS MANAGER</b><span id="who"></span><button class="btn light" id="out" hidden>Log out</button></div>
+<main id="app"></main>
+<script type="module">
+import { supabaseConfig as C } from '/assets/supabase-config.js';
+import { CLUBS } from '/assets/clubs.js';
+const app = document.getElementById('app'), $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TYPES = { dj: 'DJ Night', celebrity: 'Celebrity Appearance', party: 'Club Night', other: 'Other event' };
+if (!C || /^YOUR_/.test(C.url)) { app.innerHTML = '<div class="card"><h1>Almost there</h1><p>Paste your Supabase URL and key into <code>assets/supabase-config.js</code>, then reload this page.</p></div>'; throw 0; }
+const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+const sb = createClient(C.url, C.anonKey);
+const live = e => Date.now() < Date.parse(e.event_date + 'T23:59:59+05:30') + 6 * 36e5;
+const state = e => e.status !== 'published' ? 'draft' : !live(e) ? 'expired' : (e.publish_at && new Date(e.publish_at) > Date.now()) ? 'scheduled' : 'published';
+let events = [], editing = null, filter = 'all', user = null;
+
+$('#out').onclick = () => sb.auth.signOut();
+sb.auth.onAuthStateChange((_ev, session) => { const u = session ? session.user : null; if ((u && user && u.id === user.id) || (!u && !user && app.innerHTML)) return; boot(u); });
+async function boot(u) {
+  user = u; editing = null; $('#out').hidden = !u; $('#who').textContent = u ? u.email : '';
+  if (!u) return loginView();
+  const { data } = await sb.from('admins').select('user_id').eq('user_id', u.id).maybeSingle();
+  if (!data) { app.innerHTML = '<div class="card login"><h1>Not authorised</h1><p>This account is not an administrator. Ask the owner to add you, then log in again.</p></div>'; return; }
+  await load();
+}
+async function load() {
+  const { data } = await sb.from('events').select('*').order('event_date', { ascending: false }); events = data || []; if (!editing) listView();
+}
+function loginView() {
+  app.innerHTML = `<form class="card login" id="lf"><h1>Admin login</h1><label>Email</label><input type="email" id="em" required autocomplete="username"><label>Password</label><input type="password" id="pw" required autocomplete="current-password"><div class="err" id="le"></div><button class="btn" style="width:100%;margin-top:8px">Log in</button></form>`;
+  $('#lf').onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value }); if (error) $('#le').textContent = 'Wrong email or password.'; };
+}
+function listView() {
+  const n = k => events.filter(e => state(e) === k).length, shown = events.filter(e => filter === 'all' || state(e) === filter);
+  app.innerHTML = `<div class="stats">${[['published', 'Published'], ['scheduled', 'Scheduled'], ['draft', 'Drafts'], ['expired', 'Expired']].map(([k, l]) => `<div class="stat"><b>${n(k)}</b><small>${l}</small></div>`).join('')}</div>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Events</h2><select id="fl">${['all', 'published', 'scheduled', 'draft', 'expired'].map(k => `<option value="${k}" ${k === filter ? 'selected' : ''}>${k === 'all' ? 'All events' : k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select><button class="btn coral" id="add">+ Add event</button></div>
+  ${shown.map(e => { const s = state(e); return `<div class="ev"><img src="${esc(e.poster_url)}" alt=""><div><h3>${esc(e.title)}</h3><p><span class="tag ${s}">${s}</span>${esc(TYPES[e.type] || '')} · ${esc(e.club_name || 'No club')} · ${esc(e.event_date)} ${esc((e.event_time || '').slice(0, 5))}${s === 'scheduled' ? ' · goes live ' + new Date(e.publish_at).toLocaleString('en-IN') : ''}</p></div>
+  <div class="acts"><button class="btn light" data-a="edit" data-id="${e.id}">Edit</button>${e.status === 'published' ? `<button class="btn light" data-a="unpub" data-id="${e.id}">Unpublish</button>` : `<button class="btn" data-a="pub" data-id="${e.id}">Publish</button>`}<button class="btn bad" data-a="del" data-id="${e.id}">Delete</button></div></div>`; }).join('') || '<p class="note">No events here yet. Add your first poster.</p>'}</div>`;
+  $('#fl').onchange = e => { filter = e.target.value; listView(); };
+  $('#add').onclick = () => formView(null);
+  app.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+    const e = events.find(x => x.id === b.dataset.id), t = sb.from('events'), now = new Date().toISOString();
+    if (b.dataset.a === 'edit') return formView(e);
+    if (b.dataset.a === 'pub') await t.update({ status: 'published', publish_at: null, updated_at: now }).eq('id', e.id);
+    if (b.dataset.a === 'unpub') await t.update({ status: 'draft', updated_at: now }).eq('id', e.id);
+    if (b.dataset.a === 'del') { if (!confirm('Delete "' + e.title + '" and its poster? This cannot be undone.')) return; await t.delete().eq('id', e.id); if (e.poster_path) await sb.storage.from('posters').remove([e.poster_path]); }
+    load();
+  });
+}
+function formView(e) {
+  editing = e || {}; const v = editing, st = e ? state(e) : 'draft', sched = st === 'scheduled';
+  const local = sched ? new Date(new Date(v.publish_at).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
+  app.innerHTML = `<form class="card" id="ef"><h1>${e ? 'Edit event' : 'Add event'}</h1>
+  <label>Poster image (JPG, PNG or WebP)</label><input type="file" id="pf" accept="image/jpeg,image/png,image/webp"><img id="prev" alt="" ${v.poster_url ? `src="${esc(v.poster_url)}"` : 'hidden'}>
+  <label>Event title *</label><input name="title" maxlength="120" required value="${esc(v.title)}">
+  <label>Celebrity / artist name</label><input name="artist" maxlength="120" value="${esc(v.artist)}">
+  <div class="row"><div><label>Category</label><select name="type">${Object.keys(TYPES).map(k => `<option value="${k}" ${v.type === k ? 'selected' : ''}>${TYPES[k]}</option>`).join('')}</select></div>
+  <div><label>Club page</label><select name="clubId"><option value="">Other / not listed</option>${Object.keys(CLUBS).map(k => `<option value="${k}" ${v.club_id === k ? 'selected' : ''}>${esc(CLUBS[k])}</option>`).join('')}</select></div></div>
+  <label>Club name (shown on the poster card; filled from the club page if left empty)</label><input name="clubName" maxlength="120" value="${esc(v.club_name)}">
+  <div class="row"><div><label>Date *</label><input type="date" name="date" required value="${esc(v.event_date)}"></div><div><label>Time</label><input type="time" name="time" value="${esc((v.event_time || '').slice(0, 5))}"></div></div>
+  <label>Description</label><textarea name="description" maxlength="3000">${esc(v.description)}</textarea>
+  <label>Booking link (optional)</label><input type="url" name="bookingUrl" maxlength="500" placeholder="https://" value="${esc(v.booking_url)}">
+  <div class="row"><div><label>Visibility</label><select name="mode" id="mode"><option value="draft" ${st === 'draft' ? 'selected' : ''}>Save as draft</option><option value="published" ${st === 'published' || st === 'expired' ? 'selected' : ''}>Publish now</option><option value="scheduled" ${sched ? 'selected' : ''}>Schedule</option></select></div>
+  <div id="sw" ${sched ? '' : 'hidden'}><label>Go live at</label><input type="datetime-local" id="sat" value="${local}"></div></div>
+  <div class="err" id="fe"></div><div class="row" style="margin-top:10px"><button class="btn" id="sv">Save event</button><button class="btn light" type="button" id="cn">Cancel</button></div></form>`;
+  $('#mode').onchange = ev => $('#sw').hidden = ev.target.value !== 'scheduled';
+  $('#cn').onclick = () => { editing = null; listView(); };
+  $('#pf').onchange = ev => { const f = ev.target.files[0]; if (f) { $('#prev').src = URL.createObjectURL(f); $('#prev').hidden = false; } };
+  $('#ef').onsubmit = ev => { ev.preventDefault(); save(v); };
+}
+async function shrink(f) {
+  if (!/^image\/(jpeg|png|webp)$/.test(f.type)) throw Error('The poster must be a JPG, PNG or WebP image.');
+  if (f.size > 12e6) throw Error('The poster is bigger than 12 MB. Choose a smaller image.');
+  const bmp = await createImageBitmap(f), s = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(Error('That image could not be read.')), 'image/webp', .86));
+}
+async function save(old) {
+  const fe = $('#fe'), btn = $('#sv'), fd = new FormData($('#ef')), g = k => (fd.get(k) || '').toString().trim();
+  fe.textContent = ''; btn.disabled = true;
+  try {
+    const mode = g('mode'), file = $('#pf').files[0], url = g('bookingUrl');
+    if (!old.poster_url && !file) throw Error('Add a poster image.');
+    if (url && !/^https?:\/\//i.test(url)) throw Error('The booking link must start with http:// or https://');
+    let at = null; if (mode === 'scheduled') { const t = new Date($('#sat').value); if (isNaN(t)) throw Error('Pick the date and time to go live.'); at = t.toISOString(); }
+    const clubId = g('clubId'), data = { title: g('title'), artist: g('artist'), club_id: clubId || null, club_name: g('clubName') || CLUBS[clubId] || '', type: g('type'), event_date: g('date'), event_time: g('time') || null, description: g('description'), booking_url: url || null,
+      poster_url: old.poster_url || null, poster_path: old.poster_path || null, status: mode === 'draft' ? 'draft' : 'published', publish_at: at, updated_at: new Date().toISOString() };
+    if (file) {
+      const b = await shrink(file), path = crypto.randomUUID() + (b.type === 'image/png' ? '.png' : '.webp');
+      const up = await sb.storage.from('posters').upload(path, b, { contentType: b.type }); if (up.error) throw Error('Poster upload failed: ' + up.error.message);
+      data.poster_url = sb.storage.from('posters').getPublicUrl(path).data.publicUrl; data.poster_path = path;
+      if (old.poster_path) sb.storage.from('posters').remove([old.poster_path]);
+    }
+    const r = old.id ? await sb.from('events').update(data).eq('id', old.id) : await sb.from('events').insert(data);
+    if (r.error) throw Error(r.error.message);
+    editing = null; await load();
+  } catch (e) { fe.textContent = e.message || 'Could not save. Check your connection and try again.'; btn.disabled = false; }
+}
+</script></body></html>
