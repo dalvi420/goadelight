@@ -49,16 +49,13 @@ function renderDetail(id) {
   if (!e && !loaded) { main.innerHTML = shell('<p class="evp-empty">Loading event…</p>'); return; }
   if (!e) { document.title = BASE_TITLE; main.innerHTML = shell('<section class="m-section"><h1 style="font-size:clamp(30px,4vw,44px)">Event not available</h1><p class="evp-empty">This event may have ended or been taken down.</p><a class="btn" href="#upcoming-events">See upcoming events</a></section>'); return; }
   document.title = `${e.title}${e.clubName ? ' at ' + e.clubName : ''} | Goa Delight`;
-  const url = encodeURIComponent(location.href.split('#')[0] + '#event-' + e.id), msg = encodeURIComponent(`${e.title}, ${when(e)}${e.clubName ? ' at ' + e.clubName : ''}`);
+  const url = encodeURIComponent(location.href.split('#')[0] + '#event-' + e.id);
   const book = safeUrl(e.bookingUrl), club = e.clubId && CLUBS[e.clubId];
   main.innerHTML = shell(`<section class="evp-detail"><div class="evp-img"><img src="${esc(e.posterUrl)}" alt="${esc(e.title)} poster"></div><div>
     <span class="chip" style="background:var(--green);color:#fff">${esc(TYPES[e.type] || 'Event')}</span><h1>${esc(e.title)}</h1>
     <div class="evp-facts">${e.artist ? `<div><b>Artist:</b> ${esc(e.artist)}</div>` : ''}${e.clubName ? `<div><b>Venue:</b> ${club ? `<a href="#${esc(e.clubId)}" style="text-decoration:underline">${esc(e.clubName)}</a>` : esc(e.clubName)}</div>` : ''}<div><b>When:</b> ${esc(when(e))}</div></div>
     ${e.description ? `<p class="evp-desc">${esc(e.description)}</p>` : ''}
     <div class="evp-share">${book ? `<a class="btn coral" href="${esc(book)}" target="_blank" rel="noopener nofollow">Book / reserve ↗</a>` : ''}
-    <a class="btn light" href="https://wa.me/?text=${msg}%20${url}" target="_blank" rel="noopener">WhatsApp</a>
-    <a class="btn light" href="https://www.facebook.com/sharer/sharer.php?u=${url}" target="_blank" rel="noopener">Facebook</a>
-    <a class="btn light" href="https://twitter.com/intent/tweet?text=${msg}&url=${url}" target="_blank" rel="noopener">X</a>
     <button class="btn light" type="button" id="evpCopy">Copy link</button></div></div></section>`);
   $('#evpCopy').onclick = async ev => { try { await navigator.clipboard.writeText(decodeURIComponent(url)); ev.target.textContent = 'Link copied'; } catch { prompt('Copy this link', decodeURIComponent(url)); } };
   let ld = $('#evLD'); if (ld) ld.remove(); ld = document.createElement('script'); ld.type = 'application/ld+json'; ld.id = 'evLD';
@@ -84,11 +81,11 @@ const y = $('#yearE'); if (y) y.textContent = new Date().getFullYear();
 
 if (C && C.url && !/^YOUR_/.test(C.url)) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
-  const sb = createClient(C.url, C.anonKey);
+  const sb = createClient(C.url, C.anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }); /* visitors only: an admin login in this browser never changes what the public sees */
   const pull = async () => {
     const { data, error } = await sb.from('events').select('*').eq('status', 'published');
-    if (!error) EV = data.map(r => ({ id: r.id, title: r.title, artist: r.artist, clubId: r.club_id, clubName: r.club_name, type: r.type, date: r.event_date, time: (r.event_time || '').slice(0, 5), description: r.description, bookingUrl: r.booking_url, posterUrl: r.poster_url }))
-      .filter(e => e.posterUrl && live(e)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    if (!error) EV = data.map(r => ({ id: r.id, title: r.title, artist: r.artist, clubId: r.club_id, clubName: r.club_name, type: r.type, date: r.event_date, time: (r.event_time || '').slice(0, 5), description: r.description, bookingUrl: r.booking_url, posterUrl: r.poster_url, publishAt: r.publish_at }))
+      .filter(e => e.posterUrl && live(e) && (!e.publishAt || Date.parse(e.publishAt) <= Date.now())).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     loaded = true; paintHome(); paintClub(); paintView();
   };
   paintView(); await pull();
