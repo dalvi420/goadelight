@@ -29,6 +29,7 @@ textarea{min-height:110px}
 </style></head><body>
 <div class="top"><b>GOA DELIGHT · EVENTS MANAGER</b><span id="who"></span><button class="btn light" id="out" hidden>Log out</button></div>
 <main id="app"></main>
+<p style="text-align:center;color:#999;font-size:11px">Admin panel v4</p>
 <script type="module">
 import { supabaseConfig as C } from '/assets/supabase-config.js';
 import { CLUBS } from '/assets/clubs.js';
@@ -42,7 +43,15 @@ const live = e => Date.now() < Date.parse(e.event_date + 'T23:59:59+05:30') + 6 
 const state = e => e.status !== 'published' ? 'draft' : !live(e) ? 'expired' : (e.publish_at && new Date(e.publish_at) > Date.now()) ? 'scheduled' : 'published';
 let events = [], editing = null, filter = 'all', user = null;
 
-$('#out').onclick = async () => { events = []; editing = null; user = null; app.innerHTML = ''; $('#who').textContent = ''; await sb.auth.signOut(); location.reload(); };
+$('#out').onclick = () => {
+  /* 1. wipe the saved login and everything on screen right now, no waiting */
+  [localStorage, sessionStorage].forEach(st => Object.keys(st).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => st.removeItem(k)));
+  events = []; editing = null; user = null; $('#who').textContent = ''; $('#out').hidden = true;
+  loginView();
+  /* 2. tell Supabase, then reload once so the page is completely fresh */
+  const done = () => location.replace('/admin/');
+  Promise.race([sb.auth.signOut({ scope: 'local' }).catch(() => {}), new Promise(r => setTimeout(r, 1500))]).then(done);
+};
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 sb.auth.onAuthStateChange((_ev, session) => { const u = session ? session.user : null; if ((u && user && u.id === user.id) || (!u && !user && app.innerHTML)) return; boot(u); });
 async function boot(u) {
