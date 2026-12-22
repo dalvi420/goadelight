@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Events Manager | Goa Delight</title>
+<meta name="robots" content="noindex,nofollow"><meta http-equiv="Cache-Control" content="no-store"><title>Events Manager | Goa Delight</title>
 <link rel="icon" href="/images/favicon.png">
 <style>
 :root{--green:#143a32;--green2:#1f5145;--cream:#f7f4ec;--paper:#fffdf8;--ink:#18231f;--muted:#66736d;--coral:#ef8667;--line:#e4e5dc;--bad:#b4392f}
@@ -42,7 +42,8 @@ const live = e => Date.now() < Date.parse(e.event_date + 'T23:59:59+05:30') + 6 
 const state = e => e.status !== 'published' ? 'draft' : !live(e) ? 'expired' : (e.publish_at && new Date(e.publish_at) > Date.now()) ? 'scheduled' : 'published';
 let events = [], editing = null, filter = 'all', user = null;
 
-$('#out').onclick = () => sb.auth.signOut();
+$('#out').onclick = async () => { events = []; editing = null; user = null; app.innerHTML = ''; $('#who').textContent = ''; await sb.auth.signOut(); location.reload(); };
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 sb.auth.onAuthStateChange((_ev, session) => { const u = session ? session.user : null; if ((u && user && u.id === user.id) || (!u && !user && app.innerHTML)) return; boot(u); });
 async function boot(u) {
   user = u; editing = null; $('#out').hidden = !u; $('#who').textContent = u ? u.email : '';
@@ -55,8 +56,11 @@ async function load() {
   const { data } = await sb.from('events').select('*').order('event_date', { ascending: false }); events = data || []; if (!editing) listView();
 }
 function loginView() {
-  app.innerHTML = `<form class="card login" id="lf"><h1>Admin login</h1><label>Email</label><input type="email" id="em" required autocomplete="username"><label>Password</label><input type="password" id="pw" required autocomplete="current-password"><div class="err" id="le"></div><button class="btn" style="width:100%;margin-top:8px">Log in</button></form>`;
-  $('#lf').onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value }); if (error) $('#le').textContent = 'Wrong email or password.'; };
+  app.innerHTML = `<form class="card login" id="lf" autocomplete="off"><h1>Admin login</h1><label>Email</label><input type="text" inputmode="email" id="em" name="adm-mail" required autocomplete="off" autocapitalize="none" spellcheck="false" readonly><label>Password</label><input type="password" id="pw" name="adm-key" required autocomplete="new-password" readonly><div class="err" id="le"></div><button class="btn" style="width:100%;margin-top:8px">Log in</button></form>`;
+  const em = $('#em'), pw = $('#pw');
+  [em, pw].forEach(i => i.addEventListener('focus', () => i.removeAttribute('readonly'), { once: true }));
+  [150, 600, 1500].forEach(t => setTimeout(() => { if (document.activeElement !== em && document.activeElement !== pw) { em.value = ''; pw.value = ''; } }, t));
+  $('#lf').onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: em.value.trim(), password: pw.value }); if (error) $('#le').textContent = 'Wrong email or password.'; };
 }
 function listView() {
   const n = k => events.filter(e => state(e) === k).length, shown = events.filter(e => filter === 'all' || state(e) === filter);
